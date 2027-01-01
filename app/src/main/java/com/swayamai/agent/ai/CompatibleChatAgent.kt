@@ -33,7 +33,10 @@ class CompatibleChatAgent {
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                 val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (code == 429) throw IllegalStateException("429 quota/rate limit: provider quota संपली.")
-                if (code == 401 || code == 403) throw IllegalStateException("API key अमान्य किंवा access नाकारला ($code).")
+                if (code == 401 || code == 403) throw IllegalStateException("API key अमान्य किंवा access नाकारला ($code). Settings मध्ये provider साठी योग्य API key आणि endpoint तपासा.")
+                if (code == 400 && response.contains("valid API key", ignoreCase = true)) {
+                    throw IllegalStateException("या endpoint ने API key अमान्य सांगितली. OpenAI साठी https://api.openai.com/v1 आणि OpenAI Platform key वापरा. Gemini साठी Gemini endpoint आणि AI Studio key वापरा. Provider नाव बदलल्याने endpoint बदलत नाही.")
+                }
                 if (code !in 200..299) throw IllegalStateException("Provider HTTP $code: ${response.take(250)}")
                 val text = JSONObject(response).optJSONArray("choices")?.optJSONObject(0)
                     ?.optJSONObject("message")?.optString("content").orEmpty()
