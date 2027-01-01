@@ -436,9 +436,9 @@ private fun AgentScreen(
             colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)) {
             Icon(Icons.Filled.Image, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text("Gemini AI ने बॅनर Image तयार करा")
+            Text("Gemini Image तयार करा (फक्त Gemini)")
         }
-        Text("Image generation सध्या Gemini image model वापरते. इतर providers text planning साठी वापरता येतात; त्यांची image API वेगळी असू शकते.", color = Muted, fontSize = 11.sp)
+        Text("सूचना: Agent ला काम द्या हे निवडलेल्या provider (OpenAI / Gemini / Custom) वर चालते. Image तयार करण्याचे हे स्वतंत्र बटण सध्या फक्त Gemini API key वापरते.", color = Muted, fontSize = 11.sp)
     }
 }
 
@@ -492,6 +492,25 @@ private fun MoreScreen() {
             })
         }
         Spacer(Modifier.height(16.dp))
+        Text("Provider प्रकार निवडा", color = White, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = {
+                providerName = "OpenAI"
+                endpoint = "https://api.openai.com/v1"
+                model = "gpt-4.1-mini"
+            }, modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)) {
+                Text("ChatGPT / OpenAI")
+            }
+            OutlinedButton(onClick = {
+                providerName = "Gemini"
+                endpoint = "https://generativelanguage.googleapis.com/v1beta/openai"
+                model = "gemini-3.1-flash"
+            }, modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)) {
+                Text("Gemini")
+            }
+        }
+        Text("OpenAI निवडल्यावर endpoint आणि model आपोआप भरतील. त्यानंतर OpenAI Platform ची API key द्या.", color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(8.dp))
         Text("नवीन Provider जोडा", color = White, fontWeight = FontWeight.Bold)
         OutlinedTextField(value = providerName, onValueChange = { providerName = it },
             label = { Text("Provider नाव (उदा. Gemini / OpenAI / My API)") },
