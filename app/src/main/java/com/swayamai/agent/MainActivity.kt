@@ -1,6 +1,12 @@
 package com.swayamai.agent
 
 import android.os.Bundle
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import com.swayamai.agent.ai.ApiKeyVault
+import com.swayamai.agent.ai.GeminiAgent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -67,7 +73,12 @@ private fun SwayamApp() {
     var selected by remember { mutableStateOf(AppTab.HOME) }
     var prompt by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf(false) }
+    var noticeTitle by remember { mutableStateOf("SwayamAI") }
+    var noticeText by remember { mutableStateOf("") }
+    var isBusy by remember { mutableStateOf(false) }
     var selectedLanguage by remember { mutableStateOf("मराठी") }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         containerColor = Ink,
@@ -109,7 +120,30 @@ private fun SwayamApp() {
                     onPromptChange = { prompt = it },
                     language = selectedLanguage,
                     onLanguageChange = { selectedLanguage = it },
-                    onSubmit = { notice = true }
+                    isBusy = isBusy,
+                    onSubmit = {
+                        val key = ApiKeyVault.read(context)
+                        if (key.isNullOrBlank()) {
+                            noticeTitle = "Gemini API Key आवश्यक"
+                            noticeText = "More → AI Providers मध्ये तुमची Gemini API key सुरक्षितपणे सेव्ह करा. Key या Chat मध्ये पाठवू नका."
+                            selected = AppTab.MORE
+                            notice = true
+                        } else {
+                            scope.launch {
+                                isBusy = true
+                                try {
+                                    noticeTitle = "AI योजना तयार झाली"
+                                    noticeText = GeminiAgent().createPlan(prompt, selectedLanguage, key)
+                                } catch (failure: Exception) {
+                                    noticeTitle = "काम पूर्ण झाले नाही"
+                                    noticeText = failure.message ?: "AI request अयशस्वी झाली."
+                                } finally {
+                                    isBusy = false
+                                    notice = true
+                                }
+                            }
+                        }
+                    }
                 )
                 AppTab.PROJECTS -> ProjectsScreen()
                 AppTab.MORE -> MoreScreen()
@@ -118,10 +152,10 @@ private fun SwayamApp() {
                 AlertDialog(
                     onDismissRequest = { notice = false },
                     containerColor = Panel2,
-                    title = { Text("AI Agent अजून जोडायचा आहे", color = White) },
+                    title = { Text(noticeTitle, color = White) },
                     text = {
                         Text(
-                            "हा स्क्रीन आणि prompt UI तयार आहे. प्रत्यक्ष AI execution, provider API आणि PhotoCraft engine जोडल्यावरच इथे डिझाइन तयार होईल.",
+                            noticeText,
                             color = Muted
                         )
                     },
@@ -258,6 +292,7 @@ private fun AgentScreen(
     onPromptChange: (String) -> Unit,
     language: String,
     onLanguageChange: (String) -> Unit,
+    isBusy: Boolean,
     onSubmit: () -> Unit
 ) {
     ScreenColumn {
@@ -319,17 +354,18 @@ private fun AgentScreen(
         Spacer(Modifier.height(18.dp))
         Button(
             onClick = onSubmit,
-            enabled = prompt.isNotBlank(),
+            enabled = prompt.isNotBlank() && !isBusy,
             modifier = Modifier.fillMaxWidth().height(54.dp),
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Purple, disabledContainerColor = Color(0xFF373044))
         ) {
-            Icon(Icons.Filled.AutoAwesome, contentDescription = null)
+            if (isBusy) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = White, strokeWidth = 2.dp)
+            else Icon(Icons.Filled.AutoAwesome, contentDescription = null)
             Spacer(Modifier.width(9.dp))
-            Text("Agent ला काम द्या", fontWeight = FontWeight.Bold)
+            Text(if (isBusy) "AI योजना तयार करत आहे..." else "Agent ला काम द्या", fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(10.dp))
-        Text("सध्या हा brief UI आहे. प्रत्यक्ष AI provider जोडणी पुढील टप्प्यात येईल.", color = Muted, fontSize = 11.sp)
+        Text("Gemini जोडल्यावर Agent तुमच्या सूचनेची योजना तयार करतो. प्रत्यक्ष image rendering पुढील integration मध्ये येईल.", color = Muted, fontSize = 11.sp)
     }
 }
 
@@ -357,15 +393,66 @@ private fun ProjectsScreen() {
 
 @Composable
 private fun MoreScreen() {
+    val context = LocalContext.current
+    var keyInput by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf(ApiKeyVault.read(context) != null) }
+    var feedback by remember { mutableStateOf("") }
     ScreenColumn {
         BrandHeader("अॅपची माहिती आणि सेटिंग्ज")
-        Text("More", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Text("Settings", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Text("AI provider configuration", color = Muted, fontSize = 13.sp)
         Spacer(Modifier.height(18.dp))
-        FeatureRow(Icons.Filled.Tune, "General settings", "भाषा आणि अॅप प्राधान्ये")
-        FeatureRow(Icons.Filled.Key, "AI Providers", "API provider जोडणी पुढील टप्प्यात")
-        FeatureRow(Icons.Filled.Security, "Privacy & Security", "API keys सुरक्षित ठेवण्याची व्यवस्था")
+        FeatureRow(Icons.Filled.Key, "Gemini AI Provider", "SwayamAI चा पहिला live AI provider")
+        Spacer(Modifier.height(12.dp))
+        Text("Gemini API Key", color = White, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(
+            value = keyInput,
+            onValueChange = { keyInput = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("AIza...", color = Muted) },
+            label = { Text("API key") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Violet,
+                unfocusedBorderColor = Color(0xFF49415E),
+                focusedTextColor = White,
+                unfocusedTextColor = White,
+                cursorColor = Violet
+            ),
+            shape = RoundedCornerShape(14.dp)
+        )
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = {
+                try {
+                    ApiKeyVault.save(context, keyInput)
+                    keyInput = ""
+                    saved = true
+                    feedback = "API key या फोनमध्ये encrypted स्वरूपात सेव्ह झाली."
+                } catch (e: Exception) {
+                    feedback = e.message ?: "Key सेव्ह करता आली नाही."
+                }
+            },
+            enabled = keyInput.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Purple)
+        ) { Text("Key सुरक्षित सेव्ह करा") }
+        if (saved) {
+            Text("Gemini key सेव्ह आहे.", color = Color(0xFF75D6A0), fontSize = 12.sp)
+            TextButton(onClick = {
+                ApiKeyVault.clear(context)
+                saved = false
+                feedback = "सेव्ह केलेली key काढली."
+            }) { Text("Saved key काढा", color = Violet) }
+        } else {
+            Text("अजून API key सेव्ह नाही.", color = Gold, fontSize = 12.sp)
+        }
+        if (feedback.isNotBlank()) Text(feedback, color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(18.dp))
+        FeatureRow(Icons.Filled.Security, "Privacy & Security", "API key Android Keystore ने encrypt केली जाते")
         FeatureRow(Icons.Filled.Info, "About SwayamAI", "Native Android AI Agent")
         Spacer(Modifier.height(14.dp))
-        Text("SwayamAI Agent  •  Early development build", color = Muted, fontSize = 11.sp)
+        Text("API key फक्त अधिकृत Google AI Studio मधून घ्या. ती कुणालाही किंवा Chat मध्ये पाठवू नका. API वापरावर Google चे quota आणि billing नियम लागू होतात.", color = Muted, fontSize = 11.sp)
     }
 }
