@@ -12,6 +12,7 @@ import com.swayamai.agent.ai.AiProviderProfile
 import com.swayamai.agent.ai.ProviderConfigStore
 import com.swayamai.agent.ai.ProviderFailover
 import com.swayamai.agent.ai.CompatibleChatAgent
+import com.swayamai.agent.ai.GeminiImageRenderer
 import com.swayamai.agent.graphics.PhotoCraftBridge
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -131,6 +132,27 @@ private fun SwayamApp() {
                     language = selectedLanguage,
                     onLanguageChange = { selectedLanguage = it },
                     isBusy = isBusy,
+                    onRender = {
+                        val gemini = ProviderConfigStore.read(context).firstOrNull { it.enabled && (it.displayName.contains("gemini", true) || it.endpoint.contains("generativelanguage.googleapis.com", true)) }
+                        if (gemini == null) {
+                            noticeTitle = "Gemini Image Provider आवश्यक"
+                            noticeText = "Image rendering साठी Gemini provider आणि त्याची API key जोडा."
+                            selected = AppTab.MORE
+                            notice = true
+                        } else {
+                            scope.launch {
+                                isBusy = true
+                                try {
+                                    val uri = GeminiImageRenderer().render(context, prompt, gemini.apiKey)
+                                    noticeTitle = "बॅनर Gallery मध्ये सेव्ह झाला"
+                                    noticeText = "PNG सेव्ह: $uri"
+                                } catch (failure: Exception) {
+                                    noticeTitle = "Image तयार झाली नाही"
+                                    noticeText = failure.message ?: "Gemini image request अयशस्वी."
+                                } finally { isBusy = false; notice = true }
+                            }
+                        }
+                    },
                     onSubmit = {
                         val configured = ProviderConfigStore.read(context)
                         if (configured.none { it.enabled }) {
@@ -308,7 +330,8 @@ private fun AgentScreen(
     language: String,
     onLanguageChange: (String) -> Unit,
     isBusy: Boolean,
-    onSubmit: () -> Unit
+    onSubmit: () -> Unit,
+    onRender: () -> Unit
 ) {
     val context = LocalContext.current
     var referenceUri by remember { mutableStateOf<Uri?>(null) }
@@ -408,7 +431,14 @@ private fun AgentScreen(
             Text(if (isBusy) "AI योजना तयार करत आहे..." else "Agent ला काम द्या", fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(10.dp))
-        Text("Gemini जोडल्यावर Agent तुमच्या सूचनेची योजना तयार करतो. प्रत्यक्ष image rendering पुढील integration मध्ये येईल.", color = Muted, fontSize = 11.sp)
+        OutlinedButton(onClick = onRender, enabled = prompt.isNotBlank() && !isBusy,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)) {
+            Icon(Icons.Filled.Image, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Gemini AI ने बॅनर Image तयार करा")
+        }
+        Text("Image generation सध्या Gemini image model वापरते. इतर providers text planning साठी वापरता येतात; त्यांची image API वेगळी असू शकते.", color = Muted, fontSize = 11.sp)
     }
 }
 
