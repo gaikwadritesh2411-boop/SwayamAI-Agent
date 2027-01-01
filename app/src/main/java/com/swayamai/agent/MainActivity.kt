@@ -1,14 +1,18 @@
 package com.swayamai.agent
 
 import android.os.Bundle
+import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import com.swayamai.agent.ai.ApiKeyVault
 import com.swayamai.agent.ai.GeminiAgent
+import com.swayamai.agent.graphics.PhotoCraftBridge
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -295,6 +299,11 @@ private fun AgentScreen(
     isBusy: Boolean,
     onSubmit: () -> Unit
 ) {
+    val context = LocalContext.current
+    var referenceUri by remember { mutableStateOf<Uri?>(null) }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        referenceUri = uri
+    }
     ScreenColumn {
         BrandHeader("तुमचा AI command centre")
         Text("AI Agent", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
@@ -332,6 +341,29 @@ private fun AgentScreen(
             ),
             shape = RoundedCornerShape(18.dp)
         )
+        Spacer(Modifier.height(14.dp))
+        OutlinedButton(
+            onClick = { imagePicker.launch("image/*") },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)
+        ) {
+            Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (referenceUri == null) "Reference फोटो निवडा" else "Reference फोटो बदलायचा")
+        }
+        if (referenceUri != null) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel).padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Filled.Image, contentDescription = null, tint = Gold)
+                Spacer(Modifier.width(8.dp))
+                Text("Reference फोटो जोडला", color = White, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                TextButton(onClick = { PhotoCraftBridge.openImage(context, referenceUri!!) }) {
+                    Text("PhotoCraft मध्ये उघडा", color = Violet, fontSize = 11.sp)
+                }
+            }
+        }
         Spacer(Modifier.height(14.dp))
         Text("भाषा", color = White, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
