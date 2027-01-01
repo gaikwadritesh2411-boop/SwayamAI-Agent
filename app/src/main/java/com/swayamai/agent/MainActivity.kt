@@ -189,8 +189,7 @@ private fun HomeScreen(onNewTask: () -> Unit, onProjects: () -> Unit, onAgent: (
                     Text("SWAYAM AI", color = Violet, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(13.dp))
-                Text("AI Agent ला
-काम सांगा", color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Text("AI Agent ला\nकाम सांगा", color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 Text("तुमच्या भाषेत सूचना द्या", color = Muted, fontSize = 13.sp)
                 Spacer(Modifier.height(16.dp))
