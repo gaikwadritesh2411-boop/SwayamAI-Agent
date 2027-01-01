@@ -10,7 +10,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Encrypts the provider key with an Android Keystore AES key. */
+/** Encrypts API keys and provider configuration using an Android Keystore AES key. */
 object ApiKeyVault {
     private const val STORE = "swayamai_secure_settings"
     private const val ENTRY = "gemini_api_key"
@@ -18,8 +18,9 @@ object ApiKeyVault {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
 
     fun save(context: Context, value: String) = saveEncrypted(context, ENTRY, value)
-\n    fun read(context: Context): String? = readEncrypted(context, ENTRY)
-\n    fun saveEncrypted(context: Context, entry: String, value: String) {
+    fun read(context: Context): String? = readEncrypted(context, ENTRY)
+
+    fun saveEncrypted(context: Context, entry: String, value: String) {
         require(value.isNotBlank()) { "API key cannot be empty." }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
@@ -29,21 +30,16 @@ object ApiKeyVault {
         context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit().putString(entry, packed).apply()
     }
 
-    fun read(context: Context): String? {
-        val packed = context.getSharedPreferences(STORE, Context.MODE_PRIVATE).getString(ENTRY, null) ?: return null
+    fun readEncrypted(context: Context, entry: String): String? {
+        val packed = context.getSharedPreferences(STORE, Context.MODE_PRIVATE).getString(entry, null) ?: return null
         return try {
             val parts = packed.split(":", limit = 2)
             require(parts.size == 2)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(
-                Cipher.DECRYPT_MODE,
-                getOrCreateKey(),
-                GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP))
-            )
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(),
+                GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
             String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), Charsets.UTF_8)
-        } catch (_: Exception) {
-            null
-        }
+        } catch (_: Exception) { null }
     }
 
     fun clear(context: Context) {
@@ -54,15 +50,11 @@ object ApiKeyVault {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        generator.init(
-            KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true)
-                .build()
-        )
+        generator.init(KeyGenParameterSpec.Builder(KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true).build())
         return generator.generateKey()
     }
 }
