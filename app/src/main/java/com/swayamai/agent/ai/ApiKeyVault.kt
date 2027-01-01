@@ -17,14 +17,16 @@ object ApiKeyVault {
     private const val KEY_ALIAS = "swayamai_provider_key_v1"
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
 
-    fun save(context: Context, value: String) {
+    fun save(context: Context, value: String) = saveEncrypted(context, ENTRY, value)
+\n    fun read(context: Context): String? = readEncrypted(context, ENTRY)
+\n    fun saveEncrypted(context: Context, entry: String, value: String) {
         require(value.isNotBlank()) { "API key cannot be empty." }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val encrypted = cipher.doFinal(value.trim().toByteArray(Charsets.UTF_8))
         val packed = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
             Base64.encodeToString(encrypted, Base64.NO_WRAP)
-        context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit().putString(ENTRY, packed).apply()
+        context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit().putString(entry, packed).apply()
     }
 
     fun read(context: Context): String? {
