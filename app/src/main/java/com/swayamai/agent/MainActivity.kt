@@ -8,6 +8,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import com.swayamai.agent.ai.ApiKeyVault
 import com.swayamai.agent.ai.GeminiAgent
+import com.swayamai.agent.ai.AiProviderProfile
+import com.swayamai.agent.ai.ProviderConfigStore
+import com.swayamai.agent.ai.ProviderFailover
+import com.swayamai.agent.ai.CompatibleChatAgent
 import com.swayamai.agent.graphics.PhotoCraftBridge
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -128,18 +132,23 @@ private fun SwayamApp() {
                     onLanguageChange = { selectedLanguage = it },
                     isBusy = isBusy,
                     onSubmit = {
-                        val key = ApiKeyVault.read(context)
-                        if (key.isNullOrBlank()) {
-                            noticeTitle = "Gemini API Key आवश्यक"
-                            noticeText = "More → AI Providers मध्ये तुमची Gemini API key सुरक्षितपणे सेव्ह करा. Key या Chat मध्ये पाठवू नका."
+                        val configured = ProviderConfigStore.read(context)
+                        if (configured.none { it.enabled }) {
+                            noticeTitle = "AI Provider सेट करा"
+                            noticeText = "More → AI Providers मध्ये Gemini, OpenAI किंवा Custom API जोडा आणि Enable करा."
                             selected = AppTab.MORE
                             notice = true
                         } else {
                             scope.launch {
                                 isBusy = true
                                 try {
-                                    noticeTitle = "AI योजना तयार झाली"
-                                    noticeText = GeminiAgent().createPlan(prompt, selectedLanguage, key)
+                                    val selectedId = ProviderConfigStore.selectedId(context)
+                                    val ordered = configured.filter { it.enabled }.sortedBy { if (it.id == selectedId) 0 else 1 }
+                                    val result = ProviderFailover(ProviderConfigStore.autoSwitch(context), ordered) { profile, task ->
+                                        CompatibleChatAgent().createPlan(task, selectedLanguage, profile)
+                                    }.run(prompt)
+                                    noticeTitle = "AI योजना तयार झाली • ${result.second}"
+                                    noticeText = result.first
                                 } catch (failure: Exception) {
                                     noticeTitle = "काम पूर्ण झाले नाही"
                                     noticeText = failure.message ?: "AI request अयशस्वी झाली."
@@ -428,86 +437,114 @@ private fun ProjectsScreen() {
 @Composable
 private fun MoreScreen() {
     val context = LocalContext.current
-    var keyInput by remember { mutableStateOf("") }
-    var saved by remember { mutableStateOf(ApiKeyVault.read(context) != null) }
+    var profiles by remember { mutableStateOf(ProviderConfigStore.read(context)) }
+    var providerName by remember { mutableStateOf("Gemini") }
+    var endpoint by remember { mutableStateOf("https://generativelanguage.googleapis.com/v1beta/openai") }
+    var model by remember { mutableStateOf("gemini-3.1-flash") }
+    var apiKey by remember { mutableStateOf("") }
+    var autoSwitch by remember { mutableStateOf(ProviderConfigStore.autoSwitch(context)) }
     var feedback by remember { mutableStateOf("") }
+
     ScreenColumn {
         BrandHeader("अॅपची माहिती आणि सेटिंग्ज")
-        Text("Settings", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-        Text("AI provider configuration", color = Muted, fontSize = 13.sp)
-        Spacer(Modifier.height(18.dp))
-        FeatureRow(Icons.Filled.Key, "Gemini AI Provider", "SwayamAI चा पहिला live AI provider")
-        Spacer(Modifier.height(12.dp))
-        Text("Gemini API Key", color = White, fontWeight = FontWeight.SemiBold)
-        OutlinedTextField(
-            value = keyInput,
-            onValueChange = { keyInput = it },
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("AIza...", color = Muted) },
-            label = { Text("API key") },
-            visualTransformation = PasswordVisualTransformation(),
-            singleLine = true,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Violet,
-                unfocusedBorderColor = Color(0xFF49415E),
-                focusedTextColor = White,
-                unfocusedTextColor = White,
-                cursorColor = Violet
-            ),
-            shape = RoundedCornerShape(14.dp)
-        )
-        Spacer(Modifier.height(10.dp))
-        Button(
-            onClick = {
-                try {
-                    ApiKeyVault.save(context, keyInput)
-                    keyInput = ""
-                    saved = true
-                    feedback = "API key या फोनमध्ये encrypted स्वरूपात सेव्ह झाली."
-                } catch (e: Exception) {
-                    feedback = e.message ?: "Key सेव्ह करता आली नाही."
-                }
-            },
-            enabled = keyInput.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = Purple)
-        ) { Text("Key सुरक्षित सेव्ह करा") }
-        if (saved) {
-            Text("Gemini key सेव्ह आहे.", color = Color(0xFF75D6A0), fontSize = 12.sp)
-            TextButton(onClick = {
-                ApiKeyVault.clear(context)
-                saved = false
-                feedback = "सेव्ह केलेली key काढली."
-            }) { Text("Saved key काढा", color = Violet) }
-        } else {
-            Text("अजून API key सेव्ह नाही.", color = Gold, fontSize = 12.sp)
+        Text("AI Providers", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Text("तुम्हाला हवा तो compatible AI provider जोडा.", color = Muted, fontSize = 13.sp)
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Auto Switch", color = White, fontWeight = FontWeight.Bold)
+                Text("Provider अयशस्वी झाल्यास पुढचा enabled provider वापरा.", color = Muted, fontSize = 11.sp)
+            }
+            Switch(checked = autoSwitch, onCheckedChange = {
+                autoSwitch = it
+                ProviderConfigStore.setAutoSwitch(context, it)
+            })
         }
-        if (feedback.isNotBlank()) Text(feedback, color = Muted, fontSize = 12.sp)
-        Spacer(Modifier.height(18.dp))
-        FeatureRow(Icons.Filled.Security, "Privacy & Security", "API key Android Keystore ने encrypt केली जाते")
-        OutlinedButton(
-            onClick = {
-                context.startActivity(
-                    android.content.Intent(
-                        android.content.Intent.ACTION_VIEW,
-                        android.net.Uri.parse("https://aistudio.google.com/app/apikey")
-                    )
+        Spacer(Modifier.height(16.dp))
+        Text("नवीन Provider जोडा", color = White, fontWeight = FontWeight.Bold)
+        OutlinedTextField(value = providerName, onValueChange = { providerName = it },
+            label = { Text("Provider नाव (उदा. Gemini / OpenAI / My API)") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(value = endpoint, onValueChange = { endpoint = it },
+            label = { Text("HTTPS API endpoint") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(value = model, onValueChange = { model = it },
+            label = { Text("Model ID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(value = apiKey, onValueChange = { apiKey = it },
+            label = { Text("API key") }, placeholder = { Text("तुमची API key") },
+            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Spacer(Modifier.height(10.dp))
+        Button(onClick = {
+            try {
+                val profile = AiProviderProfile(
+                    id = java.util.UUID.randomUUID().toString(),
+                    displayName = providerName.trim(),
+                    endpoint = endpoint.trim(),
+                    model = model.trim(),
+                    apiKey = apiKey.trim(),
+                    enabled = true
                 )
-            },
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)
-        ) { Text("Google AI Studio मधून API key घ्या") }
-        OutlinedButton(
-            onClick = { PhotoCraftBridge.launchEditor(context) },
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)
-        ) {
-            Icon(Icons.Filled.Launch, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
+                profile.validate()
+                profiles = profiles + profile
+                ProviderConfigStore.save(context, profiles)
+                ProviderConfigStore.setSelectedId(context, profile.id)
+                apiKey = ""
+                feedback = "${profile.displayName} encrypted स्वरूपात सेव्ह झाला."
+            } catch (e: Exception) { feedback = e.message ?: "Provider सेव्ह करता आला नाही." }
+        }, enabled = providerName.isNotBlank() && endpoint.isNotBlank() && model.isNotBlank() && apiKey.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
+            Icon(Icons.Filled.Add, contentDescription = null)
+            Spacer(Modifier.width(8.dp)); Text("Provider सुरक्षित सेव्ह करा")
+        }
+        if (feedback.isNotBlank()) Text(feedback, color = Violet, fontSize = 12.sp)
+        Spacer(Modifier.height(18.dp))
+        Text("तुमचे Providers", color = White, fontWeight = FontWeight.Bold)
+        if (profiles.isEmpty()) Text("अजून provider जोडलेला नाही.", color = Gold, fontSize = 12.sp)
+        profiles.forEach { profile ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(14.dp)).background(Panel).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(profile.displayName, color = White, fontWeight = FontWeight.SemiBold)
+                    Text("${profile.model} • ${if (profile.enabled) "Enabled" else "Disabled"}", color = Muted, fontSize = 10.sp)
+                }
+                TextButton(onClick = {
+                    ProviderConfigStore.setSelectedId(context, profile.id)
+                    feedback = "${profile.displayName} मुख्य provider निवडला."
+                }) { Text(if (ProviderConfigStore.selectedId(context) == profile.id) "मुख्य" else "Select", color = Violet) }
+                Switch(checked = profile.enabled, onCheckedChange = { enabled ->
+                    profiles = profiles.map { if (it.id == profile.id) it.copy(enabled = enabled) else it }
+                    ProviderConfigStore.save(context, profiles)
+                })
+                IconButton(onClick = {
+                    profiles = profiles.filterNot { it.id == profile.id }
+                    ProviderConfigStore.save(context, profiles)
+                    feedback = "Provider काढला."
+                }) { Icon(Icons.Filled.Delete, contentDescription = "Remove provider", tint = Gold) }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        FeatureRow(Icons.Filled.Security, "Privacy & Security", "सर्व provider API keys Android Keystore AES-GCM ने encrypt होतात.")
+        FeatureRow(Icons.Filled.Info, "Compatibility", "OpenAI Chat Completions compatible HTTPS API आवश्यक. प्रत्येक provider चा model आणि endpoint वेगळा असू शकतो.")
+        OutlinedButton(onClick = {
+            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://aistudio.google.com/app/apikey")))
+        }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)) {
+            Text("Gemini API key मिळवा")
+        }
+        OutlinedButton(onClick = {
+            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://platform.openai.com/api-keys")))
+        }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)) {
+            Text("OpenAI API key मिळवा")
+        }
+        OutlinedButton(onClick = { PhotoCraftBridge.launchEditor(context) },
+            modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)) {
+            Icon(Icons.Filled.Launch, contentDescription = null); Spacer(Modifier.width(8.dp))
             Text("PhotoCraft Editor उघडा / Install करा")
         }
-        FeatureRow(Icons.Filled.Info, "About SwayamAI", "Native Android AI Agent")
-        Spacer(Modifier.height(14.dp))
-        Text("API key फक्त अधिकृत Google AI Studio मधून घ्या. ती कुणालाही किंवा Chat मध्ये पाठवू नका. API वापरावर Google चे quota आणि billing नियम लागू होतात.", color = Muted, fontSize = 11.sp)
+        Text("टीप: ChatGPT subscription आणि OpenAI API billing वेगळे असतात. इथे OpenAI API key लागते. Custom provider ने OpenAI-compatible endpoint द्यावा. Auto Switch फक्त सेव्ह केलेल्या enabled providers मध्ये होतो; quota bypass होत नाही.", color = Muted, fontSize = 11.sp)
     }
 }
