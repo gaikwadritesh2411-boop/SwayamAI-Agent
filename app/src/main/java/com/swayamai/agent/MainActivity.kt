@@ -483,6 +483,27 @@ private fun MoreScreen() {
         if (feedback.isNotBlank()) Text(feedback, color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(18.dp))
         FeatureRow(Icons.Filled.Security, "Privacy & Security", "API key Android Keystore ने encrypt केली जाते")
+        OutlinedButton(
+            onClick = {
+                context.startActivity(
+                    android.content.Intent(
+                        android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://aistudio.google.com/app/apikey")
+                    )
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)
+        ) { Text("Google AI Studio मधून API key घ्या") }
+        OutlinedButton(
+            onClick = { PhotoCraftBridge.launchEditor(context) },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)
+        ) {
+            Icon(Icons.Filled.Launch, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("PhotoCraft Editor उघडा / Install करा")
+        }
         FeatureRow(Icons.Filled.Info, "About SwayamAI", "Native Android AI Agent")
         Spacer(Modifier.height(14.dp))
         Text("API key फक्त अधिकृत Google AI Studio मधून घ्या. ती कुणालाही किंवा Chat मध्ये पाठवू नका. API वापरावर Google चे quota आणि billing नियम लागू होतात.", color = Muted, fontSize = 11.sp)
